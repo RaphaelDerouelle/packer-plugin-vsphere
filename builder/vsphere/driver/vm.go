@@ -709,6 +709,31 @@ func (vm *VirtualMachineDriver) Configure(config *HardwareConfig) error {
 		}
 	}
 
+	// Set chipset.motherboardLayout for EFI firmware on hardware version 21+ to 
+	// prevent PCI ID changes during VM export/import operations. This ensures 
+	// stable network interface names and device ordering. See VMware KB 313466.
+	if firmware == "efi" {
+		vmInfo, err := vm.Info("config.version")
+		if err == nil && vmInfo.Config != nil {
+			version := vmInfo.Config.Version
+			var hwVersion int
+			if _, scanErr := fmt.Sscanf(version, "vmx-%d", &hwVersion); scanErr == nil {
+				if hwVersion >= 21 {
+					if confSpec.ExtraConfig == nil {
+						confSpec.ExtraConfig = []types.BaseOptionValue{}
+					}
+					confSpec.ExtraConfig = append(confSpec.ExtraConfig, &types.OptionValue{
+						Key:   "chipset.motherboardLayout",
+						Value: "acpi",
+					})
+					log.Printf("Setting chipset.motherboardLayout = acpi for EFI firmware (hardware version %d)", hwVersion)
+				} else {
+					log.Printf("Hardware version %d detected, skipping chipset.motherboardLayout (only needed for version 21+)", hwVersion)
+				}
+			}
+		}
+	}
+
 	task, err := vm.vm.Reconfigure(vm.driver.ctx, confSpec)
 	if err != nil {
 		return err
